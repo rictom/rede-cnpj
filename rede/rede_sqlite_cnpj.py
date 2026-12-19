@@ -1913,3 +1913,4 @@ def referenciaF():
 if __name__ == '__main__':
     #apagaTabelasTemporarias('tmp_') #apaga todas as tabelas tmp_ 
     pass
+ 

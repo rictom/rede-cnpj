@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 
-import re, unicodedata, string
+import re, unicodedata, string 
 
 def validar_cpf(cpf):
     """
