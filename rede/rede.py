@@ -214,40 +214,49 @@ def serve_html_pagina(cpfcnpj='', camada=0, idArquivoServidor=''):
     return render_template('rede_template.html', parametros=paramsInicial)
 #.def serve_html_pagina
 
-#@lru_cache #isto pode dar inconsistência com parametros via post??
-#@app.route('/rede/grafojson/cnpj/<int:camada>/<cpfcnpj>', methods=['GET','POST'])
-@app.route(base + 'grafojson/<tipo>/<int:camada>/<cpfcnpj>', methods=['POST',]) #methods=['GET','POST'])
-@limiter.limit(limiter_padrao)
+@app.route(base + 'grafojson/<tipo>/<int:camada>/<cpfcnpj>', methods=['POST',]) #methods=['GET','POST']) #xxe
+@app.route(base + 'grafojson/<tipo>/<int:camada>/', methods=['POST',]) 
 def serve_rede_json_cnpj(tipo, camada=1, cpfcnpj=''):
-    # if request.remote_addr in ('xxx'):
+    # if request.remote_addr in ('xxx'):bancba
     #     return jsonify({'acesso':'problema no acesso. favor não utilizar como api de forma intensiva, pois isso pode causar bloqueio para outros ips.'})        
-    camada = min(gp['camadaMaxima'], int(camada))
-        
+    if camada > gp['camadaMaxima']:
+        abort(413, description='As consultas estão temporariamente limitadas a camada ' + str(gp['camadaMaxima']))
+    camada = min(gp['camadaMaxima'], int(camada))        
     criterioCaminhos = ''
-    if tipo=='cnpj':
+    if tipo in ('cnpj', 'links', 'baseLocal', 'baseLocalLinks', 'ete'):
         pass
     elif tipo.startswith('caminhos'):
         criterioCaminhos = tipo.removeprefix('caminhos-')
     else:
         abort(404, description='Recurso não encontrado')
+        # 
     #cpfcnpj = cpfcnpj.upper().strip() #upper dá inconsistência com email, que está minusculo na base
     listaIds = []
-    if request.method == 'POST':
-        bodyJson = request.get_json()
-        listaIds = bodyJson.get('listaIds', [])
-    elif request.method == 'GET': #este caso não está sendo usado, só pra debug
+    if request.method == 'GET': #este caso não está sendo usado, só pra debug
         cpfcnpj = cpfcnpj.strip()
         listaIds = [cpfcnpj,]
+    elif request.method == 'POST':
+        #listaIds = request.get_json().get('listaIds', [])
+        bodyJson = request.get_json()
+        listaIds = bodyJson.get('listaIds', [])
 
     r = None
     try:
         if gUwsgiLock:
             uwsgi.lock()
         with gLock:
-            if not criterioCaminhos:
-                noLig = rede_relacionamentos.camadasRede(camada=abs(camada), listaIds=listaIds, grupo = '',  bjson=True)
-            elif criterioCaminhos:
+            print(bodyJson)
+            if criterioCaminhos:
                 noLig = rede_relacionamentos.camadasRede(camada=abs(camada), grupo=listaIds, criterioCaminhos = criterioCaminhos, bjson=True)
+            elif tipo=='cnpj':
+                noLig = rede_relacionamentos.camadasRede(camada=abs(camada), listaIds=listaIds, grupo = '', bjson=True)
+            elif tipo=='baseLocal' and usuarioLocal():
+                noLig = rede_relacionamentos.camadasRede(camada=abs(camada), listaIds=listaIds, grupo = '', bjson=True)
+            elif tipo=='links':
+                noLig = rede_relacionamentos.camadaLink(listaIds=listaIds, camada=bodyJson.get('camada',0), numeroItens=bodyJson.get('numeroItens',0), valorMinimo=bodyJson.get('valorMinimo',0), valorMaximo=bodyJson.get('valorMaximo',0), tipoLink='link')
+            elif tipo=='ete':
+                sids = rede_relacionamentos.busca_ete_lista(listaIds)
+                noLig = rede_relacionamentos.camadaLink(listaIds=sids, camada=bodyJson.get('camada',0), numeroItens=bodyJson.get('numeroItens',0), valorMinimo=bodyJson.get('valorMinimo',0), valorMaximo=bodyJson.get('valorMaximo',0), tipoLink='link')
             r = jsonify(noLig)
     except Exception as e:
         print("ERROR : "+str(e))
@@ -257,26 +266,69 @@ def serve_rede_json_cnpj(tipo, camada=1, cpfcnpj=''):
     return r
 #.def serve_rede_json_cnpj
 
-@app.route(base + 'grafojson/links/<int:camada>/<int:numeroItens>/<int:valorMinimo>/<int:valorMaximo>/<cpfcnpj>',  methods=['GET','POST'])
-@limiter.limit(limiter_padrao)
-def serve_rede_json_links(cpfcnpj='', camada=1, numeroItens=15, valorMinimo=0, valorMaximo=0):
-    camada = min(gp['camadaMaxima'], int(camada))
-    if request.method == 'GET':
-        cpfcnpj = cpfcnpj.strip()
-        listaIds = [cpfcnpj,]
-    else:
-        listaIds = request.get_json()
-    r = None
-    try:
-        if gUwsgiLock:
-            uwsgi.lock()
-        with gLock:
-            r = jsonify(rede_relacionamentos.camadaLink(listaIds=listaIds, camada=camada, numeroItens=numeroItens, valorMinimo=valorMinimo, valorMaximo=valorMaximo, tipoLink='link'))
-    finally:
-        if gUwsgiLock:
-            uwsgi.unlock()        
-    return r
-#.def serve_rede_json_links
+# #@lru_cache #isto pode dar inconsistência com parametros via post??
+# #@app.route('/rede/grafojson/cnpj/<int:camada>/<cpfcnpj>', methods=['GET','POST'])
+# @app.route(base + 'grafojson/<tipo>/<int:camada>/<cpfcnpj>', methods=['POST',]) #methods=['GET','POST'])
+# @limiter.limit(limiter_padrao)
+# def serve_rede_json_cnpj(tipo, camada=1, cpfcnpj=''):
+#     # if request.remote_addr in ('xxx'):
+#     #     return jsonify({'acesso':'problema no acesso. favor não utilizar como api de forma intensiva, pois isso pode causar bloqueio para outros ips.'})        
+#     camada = min(gp['camadaMaxima'], int(camada))
+        
+#     criterioCaminhos = ''
+#     if tipo=='cnpj':
+#         pass
+#     elif tipo.startswith('caminhos'):
+#         criterioCaminhos = tipo.removeprefix('caminhos-')
+#     else:
+#         abort(404, description='Recurso não encontrado')
+#     #cpfcnpj = cpfcnpj.upper().strip() #upper dá inconsistência com email, que está minusculo na base
+#     listaIds = []
+#     if request.method == 'POST':
+#         bodyJson = request.get_json()
+#         listaIds = bodyJson.get('listaIds', [])
+#     elif request.method == 'GET': #este caso não está sendo usado, só pra debug
+#         cpfcnpj = cpfcnpj.strip()
+#         listaIds = [cpfcnpj,]
+
+#     r = None
+#     try:
+#         if gUwsgiLock:
+#             uwsgi.lock()
+#         with gLock:
+#             if not criterioCaminhos:
+#                 noLig = rede_relacionamentos.camadasRede(camada=abs(camada), listaIds=listaIds, grupo = '',  bjson=True)
+#             elif criterioCaminhos:
+#                 noLig = rede_relacionamentos.camadasRede(camada=abs(camada), grupo=listaIds, criterioCaminhos = criterioCaminhos, bjson=True)
+#             r = jsonify(noLig)
+#     except Exception as e:
+#         print("ERROR : "+str(e))
+#     finally:
+#         if gUwsgiLock:
+#             uwsgi.unlock()
+#     return r
+# #.def serve_rede_json_cnpj
+
+# @app.route(base + 'grafojson/links/<int:camada>/<int:numeroItens>/<int:valorMinimo>/<int:valorMaximo>/<cpfcnpj>',  methods=['GET','POST'])
+# @limiter.limit(limiter_padrao)
+# def serve_rede_json_links(cpfcnpj='', camada=1, numeroItens=15, valorMinimo=0, valorMaximo=0):
+#     camada = min(gp['camadaMaxima'], int(camada))
+#     if request.method == 'GET':
+#         cpfcnpj = cpfcnpj.strip()
+#         listaIds = [cpfcnpj,]
+#     else:
+#         listaIds = request.get_json()
+#     r = None
+#     try:
+#         if gUwsgiLock:
+#             uwsgi.lock()
+#         with gLock:
+#             r = jsonify(rede_relacionamentos.camadaLink(listaIds=listaIds, camada=camada, numeroItens=numeroItens, valorMinimo=valorMinimo, valorMaximo=valorMaximo, tipoLink='link'))
+#     finally:
+#         if gUwsgiLock:
+#             uwsgi.unlock()        
+#     return r
+# #.def serve_rede_json_links
 
 #@lru_cache #isto pode dar inconsistência com parametros via post??
 @app.route(base + 'dadosjson/<cpfcnpj>', methods=['POST']) 
