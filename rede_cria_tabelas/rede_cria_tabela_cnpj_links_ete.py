@@ -22,6 +22,7 @@ caminhoarquivolog = 'logimportarenderecos.txt'
 camDbSqliteBaseCompleta = r"dados-publicos/cnpj.db" #aqui precisa ser a tabela completa
 
 camDBSaida = 'dados-publicos/cnpj_links_ete.db'
+camDBrede_search_ete = 'dados-publicos/rede_search_ete.db'
 
 bMemoria = False #se tiver menos de 16GB de RAM, colocar bMemoria=False #na memoria, 1h11m, no hd, 1h17m
 
@@ -585,51 +586,7 @@ def agrupa_cnpj_por_tipo(tipo, con):
     con.commit()
     #con.close()
     print(time.ctime(), ' fim sqlseq')
-
-
-def juntaTabelasETE1(con):
-    sqlseq =     '''
-    create table link_ete as
-    select id1, id2, 'end' as descricao, valor
-    from link_endereco;
-    insert into link_ete 
-    select id1, id2, 'tel' as descricao, valor
-    from link_telefone;
-    insert into link_ete 
-    select id1, id2, 'email' as descricao, valor
-    from link_email;
-    CREATE INDEX "ix_link_ete_id1" ON "link_ete" ("id1");
-    CREATE INDEX "ix_link_ete_id2" ON "link_ete" ("id2");
-    drop table link_endereco;
-    drop table link_telefone;
-    drop table link_email;
-    drop table email;
-    drop table email_contagem;
-    drop table email_contagens;
-    drop table endereco;
-    drop table endereco_contagem;
-    drop table endereco_contagens;
-    drop table telefone;
-    drop table telefone_contagem;
-    drop table telefone_contagens;
-    '''
-    print(time.ctime(), 'juntaTabelasETE: INICIANDO -------------------------')
-    #conBaseCompleta = sqlalchemy.create_engine(f"sqlite:///{camDbSqliteBaseCompleta}", execution_options={"sqlite_raw_colnames": True})
-    
-    #con = sqlalchemy.create_engine(f"sqlite:///{camDBSaida}", execution_options={"sqlite_raw_colnames": True})
-    #con = sqlite3.connect(camDBSaida)
-    #conETE.execute(sqlseq)
-    ktotal = len(sqlseq.split(';'))
-    for k,sql in enumerate(sqlseq.split(';')):
-        print('-'*30)
-        print(time.ctime(), f'-executando parte:{k}/{ktotal}')
-        print(sql)
-        con.execute(sql)
-    print(time.ctime(), ' fim sqlseq')
-    print(time.ctime(), 'juntaTabelasETE: Fim. ')
-    con.commit()
-    #con.close()
-#.def juntaTabelasETE1():
+#.def agrupa_cnpj_por_tipo
 
 def juntaTabelasETE(con, camDBSaida):
     
@@ -646,22 +603,6 @@ def juntaTabelasETE(con, camDBSaida):
     from link_email;
     '''
     
-    sql_removido = '''
-    --CREATE INDEX "ix_link_ete_id1" ON "dbFinal.link_ete" ("id1");
-    --CREATE INDEX "ix_link_ete_id2" ON "dbFinal.link_ete" ("id2");
-    drop table link_endereco;
-    drop table link_telefone;
-    drop table link_email;
-    drop table email;
-    drop table email_contagem;
-    drop table email_contagens;
-    drop table endereco;
-    drop table endereco_contagem;
-    drop table endereco_contagens;
-    drop table telefone;
-    drop table telefone_contagem;
-    drop table telefone_contagens;
-    '''
     print(time.ctime(), 'juntaTabelasETE: INICIANDO -------------------------')
     #conBaseCompleta = sqlalchemy.create_engine(f"sqlite:///{camDbSqliteBaseCompleta}", execution_options={"sqlite_raw_colnames": True})
     
@@ -689,41 +630,46 @@ def juntaTabelasETE(con, camDBSaida):
 #.def juntaTabelasETE():
     
 
-# def removeTabelasTemporarias(bpergunta=True): #usando sqlite3, não dá para usar esta função
-#     con = sqlalchemy.create_engine(f"sqlite:///{camDBSaida}", execution_options={"sqlite_raw_colnames": True})
-#     insp = sqlalchemy.inspect(con)
-#     nomes = insp.get_table_names()
-#     tabelasAApagar = [n for n in nomes if n!='link_ete']
-#     if bpergunta:
-#         print(f'removeTabelasTemporarias. O script vai fazer alterações no banco de dados, APAGANDO as tabelas {tabelasAApagar}. Prossegue?(y,n)')
-#         if input()!='y':
-#             exit()
-#     for t in tabelasAApagar:
-#         print(time.ctime(), f'apagando tabela {t}')
-#         con.execute(f'Drop table {t};')
-
-#     print('removeTabelasTemporarias. FIM ', time.ctime())
-#     print(time.ctime(), 'Aplicando VACUUM --------------------------------')
-#     con.execute('VACUUM')
-#     print(time.ctime(), 'Aplicando VACUUM-FIM-------------------------------')
-#     con.commit()
-#     con = None
-    
-# #.def removeTabelasTemporarias():    
-
-
-# def compacta(cam):
-#     if not cam:
-#         raise Exception('especifique nome de arquivo para compactar')
-#     print(time.ctime(), 'compactando... ')
-#     #import py7zr
-#     with py7zr.SevenZipFile(cam + '.7z', 'w') as archive:
-#         archive.writeall(cam, os.path.split(cam)[1])
-#     print(time.ctime(), 'compactando... Fim')
-# #.def compacta
-
 def retiraPontuacao(x):
     return(x.translate(str.maketrans('', '', string.punctuation)))
+
+def cria_rede_search_ete(camETE, camDBrede_search_ete):
+    print(time.ctime(), f'Criando tabela {camDBrede_search_ete}')
+    if os.path.exists(camDBrede_search_ete):
+        print(f'O arquivo {camDBrede_search_ete} já existe. Parando')
+        r = input('Pressione Enter')
+        sys.exit(1)
+    con_rede_search_ete = sqlite3.connect(camDBrede_search_ete)
+    con_rede_search_ete.executescript("pragma synchronous = normal; pragma mmap_size = 30000000000; pragma temp_store = memory;pragma page_size = 32768;")
+    
+    #camETE = camDBSaida+'.tmp.db'
+    #con_rede_search_ete.execute("ATTACH DATABASE 'file:" + camETE.replace('\\','/') + "?mode=ro' as dbETE") 
+    con_rede_search_ete.execute("ATTACH DATABASE '" + camETE.replace('\\','/') + "' as dbETE") 
+    sql = '''
+        -- sql para criar rede_search_ete
+
+        CREATE VIRTUAL TABLE id_search using fts5 (id, descricao);
+
+        insert into id_search
+        select 'PJ_' || cnpj as id, email as descricao
+        from dbETE.email
+
+        ;
+        insert into id_search
+        select 'PJ_' || cnpj as id, endereco as descricao
+        from dbETE.endereco
+
+        ;
+        insert into id_search
+        select 'PJ_' || cnpj as id, telefone as descricao
+        from dbETE.telefone
+        '''
+    con_rede_search_ete.executescript(sql)
+    con_rede_search_ete.commit()
+    con_rede_search_ete.close()
+    con_rede_search_ete=None
+    print(time.ctime(), f'Criando tabela {camDBrede_search_ete} - fim')
+#.def cria_rede_search_ete
 
 def leArquivoEnderecos():
     '''normaliza enderecos a partir de arquivo excel, com colunas id, endereco, municipio, uf '''
@@ -773,11 +719,16 @@ if __name__ == "__main__":
     juntaTabelasETE(conEnderecoNormalizado, camDBSaida)
 
     conEnderecoNormalizado.close()
-    if not bMemoria: #apaga arquivo temporario
-        os.remove(camDBSaida+'.tmp.db')
+#    if not bMemoria: #apaga arquivo temporario
+#        os.remove(camDBSaida+'.tmp.db')
     print(time.ctime(), 'salvando tabela-fim')
     ##compacta(camDBSaida) #isso está muito devagar
     print(f'O aquivo {camDBSaida} foi gerado')
+    
+    cria_rede_search_ete(camDBSaida+'.tmp.db', camDBrede_search_ete) #ppp
+
+    if not bMemoria: #apaga arquivo temporario
+        os.remove(camDBSaida+'.tmp.db')
     print(time.ctime(), 'FIM do script!!!!!!!!!!!!!!!!!')
     r = input('Pressione Enter')
     
