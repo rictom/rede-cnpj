@@ -14,14 +14,15 @@ import sys, os, time, copy, re, string, unicodedata, collections, json, secrets,
 from functools import lru_cache
 import pandas as pd, sqlalchemy, sqlite3
 #from fnmatch import fnmatch 
-import util_cpf_cnpj as cpf_cnpj
+import util_cpf_cnpj as util
 
 import rede_config as config
 
 caminhoDBReceita = config.config['BASE']['base_receita'].strip()
 caminhoDBRede = config.config['BASE']['base_rede'].strip()
 caminhoDBRedeSearch = config.config['BASE'].get('base_rede_search', caminhoDBRede).strip()
-caminhoDBEnderecoNormalizado = config.config['BASE'].get('base_endereco_normalizado', '').strip()
+caminhoDBEnderecoNormalizado = config.config['BASE'].get('base_ete', '').strip()
+caminhoDBRedeSearchETE = config.config['BASE'].get('base_ete_search', '').strip()
 caminhoDBLinks = config.config['BASE'].get('base_links', '').strip()
 caminhoDBBaseLocal =  config.config['BASE'].get('base_local', '').strip()
 
@@ -281,6 +282,97 @@ def busca_cpf(cpfin, limiteIn):
     return scpf
 #.def busca_cpf
 
+def busca_ete(nomeIn, limite=10): 
+    ''' busca endereço, telefone email
+    '''
+    #remove acentos
+    #se limite==-1, não havia @N no nome
+    if not caminhoDBRedeSearchETE:
+        return set()
+    
+    nomeIn = nomeIn.strip().upper() #na busca full text não importa se é maiusculo ou minúsculo
+    # if len(nomeIn)>4 and nomeIn[2]=='_': #supoe que comece com prefixo ID_
+    #     nomeIn = nomeIn[3:]
+
+    caracteres_pontuacao = set('''!#$%&\'\"()+,-./:;<=>@[\\]^_`{|}~''') #sem * ? "
+    #alteração: removendo caracteres só no caso de Match...
+    #nomeIn = ''.join(ch for ch in nomeIn if ch not in caracteres_pontuacao) #como o nomeIn é inserido como parametro, há menos risco de injection
+    if not nomeIn:
+        return set()
+    limite =  min(limite,100) if limite else 10
+
+    
+    nome = ''.join(x for x in unicodedata.normalize('NFKD', nomeIn) if x in string.printable).upper()
+
+    nomeMatch = ''
+    #nomeGlob = ''
+    if True:
+        nomeMatch = ''.join(ch if ch not in caracteres_pontuacao else ' ' for ch in nome).strip()
+        if not nomeMatch:
+            return set()
+        #palavraM = nomeMatch.split(' ')[0]
+        query = '''
+                SELECT id
+                FROM id_search
+                where 
+                descricao match :nomeMatch
+                limit :limite 
+            '''
+        #print('nomeMatch', nomeMatch)
+    #con = sqlite3.connect(caminhoDBRedeSearchETE, uri=True)
+    #with contextlib.closing(sqlite3.connect(caminhoDBRedeSearchETE)) as con, con: #sintaxe para commit e autoclose
+    #with contextlib.closing(sqlite3.connect(caminhoDBRedeSearchETE)) as con: #sintaxe para autoclose
+    with contextlib.closing(sqlite3.connect(f"file:{caminhoDBRedeSearchETE}?mode=ro", uri=True) ) as con: #sintaxe para autoclose
+        con.row_factory = sqlite3.Row #para ver registros do sqlite3 como dicionário
+        cur = con.cursor()
+    
+        try:
+            #print(query, f'{nomeMatch=}', f'{nomeGlob=}', f'{palavraM=}') 
+            #cur.execute(query, {'nomeMatch':nomeMatch, 'nomeGlob':nomeGlob, 'limite':limite}) #, 'palavraM':palavraM})
+            cur.execute(query, {'nomeMatch':nomeMatch, 'limite':limite}) #, 'palavraM':palavraM})
+        except Exception as e:
+            print("ERROR : "+str(e))
+            return set()
+        cids = set()
+    
+        for r in cur:
+        #for r in cursor.fetchall(): #con.execute(query):
+            rid = r['id']
+            # if rid.startswith('PJ_'):
+            #     rid = rid[:len('PJ_12345678901234')]
+            cids.add(rid)
+            # contagemRegistros += 1
+        cur.close()
+    #con.close()
+    cur = None
+    con = None
+    return cids #cjs, cps
+#.def busca_ete
+
+def busca_ete_lista(listaIds):
+    sids = set()
+    for n in listaIds:
+        nlimite = 10
+        naux = n
+        if kCaractereSeparadorLimite in n:
+            naux, nlimite = n.split(kCaractereSeparadorLimite, 1)
+            try:
+                nlimite = int(nlimite)
+            except:
+                naux = n
+                nlimite = 10
+        if ('@' in naux): #email, não faz nada
+            ...
+        elif naux.replace(' ','').replace('-','').replace('(','').replace(')','').isdigit():
+            naux = naux.replace('-','').replace('(','').replace(')','')
+        else:
+            nnormalizado = util.normalizaEndereco(naux, bremoveTodasAbreviaturas=True)
+            naux = nnormalizado if nnormalizado else naux
+        #print(naux)
+        sids.update(busca_ete(naux, nlimite))
+    return sids
+#.def busca_ete_lista
+
 def separaEntrada(listaIds=None):
     cnpjs = set()
     cpfnomes = set()
@@ -330,12 +422,12 @@ def separaEntrada(listaIds=None):
                 cidsaux = buscaPorNome(i, limite)
                 lista.update(cidsaux) 
             elif not re.findall(r'\D',str(i).replace('.','').replace('-','')): #só tem digitos, tenta acrescentar zeros à esquerda
-                if cpf_cnpj.validar_cpf(i):
-                    scpfs = busca_cpf(cpf_cnpj.validar_cpf(i), limite)
+                if util.validar_cpf(i):
+                    scpfs = busca_cpf(util.validar_cpf(i), limite)
                     lista.update(scpfs)                    
-                if cpf_cnpj.validar_cnpj(i):
-                    #cnpjs.add(cpf_cnpj.validar_cnpj(i))
-                    lista.add('PJ_'+cpf_cnpj.validar_cnpj(i))
+                if util.validar_cnpj(i):
+                    #cnpjs.add(util.validar_cnpj(i))
+                    lista.add('PJ_'+util.validar_cnpj(i))
         
     for i in lista:
         if i.startswith('PJ_'):
@@ -1042,7 +1134,7 @@ def dadosDosNosCNPJs(nosaux, camadasIds, tmp, con, dicGrupo=None):
             logradouro = re.sub(r"\s\s+", " ", logradouro)
             logradouro_complemento = re.sub(r"\s\s+", " ", logradouro_complemento)
             no = {'id': cnpj2id(k['cnpj']), 
-                  'descricao': cpf_cnpj.removeCPFFinal(k['razao_social']), #xxx gambiarra, remove cpf no final de razao social de empresario individual
+                  'descricao': util.removeCPFFinal(k['razao_social']), #xxx gambiarra, remove cpf no final de razao social de empresario individual
                   'nome_fantasia': k['nome_fantasia'], 
                   'camada': camadasIds[cnpj2id(k['cnpj'])], 'tipo':0, 'situacao_ativa': int(k['situacao'])==2,
                   'logradouro': logradouro,
@@ -1375,7 +1467,7 @@ def jsonDadosReceita(cnpjlista, bsocios=False):
         # if da:
         #     da['proximo_cnpj'] = d['cnpj']
         #     break
-        d['razao_social'] = cpf_cnpj.removeCPFFinal(d['razao_social'])
+        d['razao_social'] = util.removeCPFFinal(d['razao_social'])
         capital = d['capital_social'] 
         capital = f"{capital:,.2f}".replace(',','@').replace('.',',').replace('@','.')
         # listalogradouro = [k.strip() for k in [d['logradouro'].strip(), d['numero'], d['complemento'].strip(';'), d['bairro']] if k.strip()]
@@ -1508,12 +1600,12 @@ def dados_api_cnpj(cnpj, itensFlag):
         dados['cnpj'] = ''
         return dados   
     cnpj = cnpjin.removeprefix('PJ_').replace('.','').replace('-','').replace('/','').strip()
-    cnpj = cpf_cnpj.validar_cnpj(cnpj)
+    cnpj = util.validar_cnpj(cnpj)
     dados2 = {}
     if cnpj:
         dados2 = jsonDados(['PJ_'+cnpj,], True) #precisa reincluir PJ_ para fazer busca na base local
         dados.update(dados2)
-        dados['cnpj_formatado'] = cpf_cnpj.cnpj_formatado(cnpj)
+        dados['cnpj_formatado'] = util.cnpj_formatado(cnpj)
     if not dados2:
         dados['cnpj'] = cnpjin 
     dado_adicional = {key:dados.get(key) for key in itensFlag if dados.get(key)}
@@ -1540,7 +1632,7 @@ def dados_consulta_cnpj(request, render_template, itensFlag):
     cnpjs = set()
     for cnpj_ in cnpjListain.split(';')[:100]:  #faz corte de 100 elementos
         cnpj = cnpj_.removeprefix('PJ_').replace('.','').replace('-','').replace('/','').strip()
-        cnpj = cpf_cnpj.validar_cnpj(cnpj)
+        cnpj = util.validar_cnpj(cnpj)
         if cnpj:
             cnpjs.add(cnpj)
     
@@ -1553,7 +1645,7 @@ def dados_consulta_cnpj(request, render_template, itensFlag):
             dados1cnpj['dado_adicional'] = copy.deepcopy(dado_adicional)      
             listaDados.append(copy.deepcopy(dados1cnpj))
         #dados['lista'] = lista
-        #dados['cnpj_formatado'] = 'cnpj_formatado' #cpf_cnpj.cnpj_formatado(cnpj)
+        #dados['cnpj_formatado'] = 'cnpj_formatado' #util.cnpj_formatado(cnpj)
     # if not cnpjs:
     #     dadosReferencia['cnpj'] = cnpjListain 
     return render_template('dados_cnpj.html', listaDados = listaDados, dadosReferencia=dadosReferencia, demo=bDemo) 
@@ -1674,7 +1766,7 @@ def dadosParaExportar(dados):
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine='xlsxwriter') as writer:
         dfe=pd.read_sql_query(queryempresas, con)
-        dfe['razao_social'] =  dfe['razao_social'].apply(lambda t: cpf_cnpj.removeCPFFinal(t))
+        dfe['razao_social'] =  dfe['razao_social'].apply(lambda t: util.removeCPFFinal(t))
         dfe['capital_social'] = dfe['capital_social'].apply(lambda capital: f"{capital:,.2f}".replace(',','@').replace('.',',').replace('@','.') if capital else '')  
         dfe['matriz_filial'] = dfe['matriz_filial'].apply(lambda x:'Matriz' if x=='1' else 'Filial')
         dfe['data_inicio_atividades'] = dfe['data_inicio_atividades'].apply(ajustaData)
